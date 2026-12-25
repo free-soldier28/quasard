@@ -446,7 +446,8 @@ class UniproxySession:
             await self._speak_sentences(ref, request_id, seq, _aiter([intent.text] if intent.text else []),
                                         intent.directives, listen_on_question=False)
             return
-        music_cmd = intents.match_music(text)
+        # при выключенной музыке «включи X» — не поиск трека, а почти всегда умный дом
+        music_cmd = intents.match_music(text, music_enabled=self.svc.music.enabled)
         if music_cmd and music_cmd[0] in ("like", "dislike") and self.device_id not in self.svc.music.sessions:
             music_cmd = None  # «мне нравится» без играющей музыки — обычный разговор
         if music_cmd is not None:
