@@ -90,6 +90,7 @@ class EndpointDetector:
         self._done = 0  # сколько сэмплов уже размечено
         self._vad_state = self._silero.new_state() if self._silero else None
         self.speech_started = False
+        self.max_prob = 0.0  # максимум вероятности речи Silero VAD (для диагностики тихого входа)
 
     def feed(self, chunk: np.ndarray) -> None:
         if chunk.size == 0:
@@ -100,7 +101,10 @@ class EndpointDetector:
             return
         block = self._audio[self._done: self._done + n * self._win]
         if self._silero is not None:
-            flags = (self._silero.probs(block, self._vad_state) >= self.cfg.vad_threshold).tolist()
+            probs = self._silero.probs(block, self._vad_state)
+            if probs.size:
+                self.max_prob = max(self.max_prob, float(probs.max()))
+            flags = (probs >= self.cfg.vad_threshold).tolist()
         else:
             w = block.reshape(n, self._win)
             rms = np.sqrt(np.mean(w * w, axis=1) + 1e-12)

@@ -16,11 +16,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
+import os
 import re
 import time
 import uuid
 from dataclasses import dataclass, field
 
+import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
 
 from . import aliceapi, intents, music, protocol as P
@@ -40,6 +43,38 @@ STREAM_SPOTTER_END = 2
 # CANCEL=7, NO_SPEECH=8
 REASON_CANCEL = 7
 REASON_NO_SPEECH = 8
+
+
+def _debug_dump_audio(pcm: np.ndarray, detector, tag: str) -> None:
+    """Диагностика пустого ASR (QUASARD_DEBUG_AUDIO=1): уровни входа и WAV в data/audio-debug.
+
+    Нужна, чтобы отличать «станция прислала тишину» от «VAD не услышал тихую речь»:
+    в журнал пишутся пик/RMS и максимум вероятности Silero VAD, сам PCM сохраняется
+    последними 40 файлами."""
+    if not os.environ.get("QUASARD_DEBUG_AUDIO"):
+        return
+    try:
+        import wave
+        peak = float(np.abs(pcm).max()) if pcm.size else 0.0
+        rms = float(np.sqrt(np.mean(np.square(pcm)))) if pcm.size else 0.0
+        log.info("debug audio[%s]: %.2f c, peak=%.5f (%.1f dB), rms=%.5f (%.1f dB), vad_max=%.3f, "
+                 "speech_started=%s",
+                 tag, pcm.size / 16000, peak, 20 * math.log10(peak + 1e-9),
+                 rms, 20 * math.log10(rms + 1e-9), float(getattr(detector, "max_prob", 0.0)),
+                 detector.speech_started)
+        out_dir = "/opt/quasard/data/audio-debug"
+        os.makedirs(out_dir, exist_ok=True)
+        path = os.path.join(out_dir, f"{time.strftime('%Y%m%d-%H%M%S')}-{tag}.wav")
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes((np.clip(pcm, -1.0, 1.0) * 32767).astype(np.int16).tobytes())
+        files = sorted(f for f in os.listdir(out_dir) if f.endswith(".wav"))
+        for name in files[:-40]:
+            os.remove(os.path.join(out_dir, name))
+    except Exception:
+        log.exception("debug audio dump failed")
 
 
 @dataclass
@@ -321,7 +356,8 @@ class UniproxySession:
         self._current = self._spawn(self._process_voice(req))
 
     async def _process_voice(self, req: VoiceRequest) -> None:
-        pcm = req.detector.speech_only(req.decoder.pcm)  # VAD: выкидываем тишину
+        raw_pcm = req.decoder.pcm
+        pcm = req.detector.speech_only(raw_pcm)  # VAD: выкидываем тишину
         try:
             text = await self.svc.recognizer.transcribe(pcm) if req.detector.speech_started else ""
         except Exception:
@@ -329,6 +365,8 @@ class UniproxySession:
             text = ""
         text = _strip_wake_word(text)
         log.info("ASR: %r", text)
+        if not text:
+            _debug_dump_audio(raw_pcm, req.detector, "nospeech" if not req.detector.speech_started else "empty")
         await self.send_json(P.asr_result(req.ref, text, req.partial_no, True, req.detector.duration_ms))
         await self.send_json(P.stream_control(req.stream_id))
         if req.spotter_validation:
