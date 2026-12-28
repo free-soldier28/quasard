@@ -14,14 +14,23 @@ log_level = "INFO"
 log_traffic = true        # весь JSON-трафик uniproxy в data/traffic/*.jsonl
 
 [asr]
-engine = "gigaam"         # gigaam | openai
+engine = "gigaam"         # gigaam | openai | tinyasr
 model = "v3_e2e_rnnt"     # GigaAM v3 с пунктуацией; v3_e2e_ctc — чуть быстрее
 device = "auto"           # auto | cpu | cuda
 # Silero VAD: определяет конец фразы и вырезает тишину перед распознаванием
-vad_silence_ms = 700      # пауза, после которой фраза считается законченной
+vad_silence_ms = 700      # пауза, после которой фраза считается законченной (в бою 600 — быстрее ответ)
 vad_threshold = 0.5
 max_utterance_ms = 10000
 no_speech_timeout_ms = 5000
+# engine = "tinyasr": локальная модель Telegram TinyASR (GPL-3.0) через libtinyasr_capi.so;
+#   модель/VAD — /opt/quasard/tinyasr/, сборка — tools/tinyasr; при пустом результате
+#   (и tinyasr_fallback = true) уходит фолбэк openai (Vosk через шим на base_url)
+# tinyasr_lib = "/opt/quasard/tinyasr/libtinyasr_capi.so"
+# tinyasr_model = "/opt/quasard/tinyasr/en-ru-uk.tzf"
+# tinyasr_vad = "/opt/quasard/tinyasr/silero_vad.onnx"
+# tinyasr_beam = 4
+# tinyasr_threads = 4
+# tinyasr_fallback = true
 
 [llm]
 # Любой OpenAI-совместимый API со стримингом. Groq (бесплатно): ключ на https://console.groq.com/keys

@@ -167,16 +167,22 @@ class EndpointDetector:
 # ---------------------------------------------------------------- ASR
 
 class Recognizer:
-    """engine: gigaam (по умолчанию) | openai (внешний /v1/audio/transcriptions)."""
+    """engine: gigaam (по умолчанию) | openai (внешний /v1/audio/transcriptions) | tinyasr (локально)."""
 
     def __init__(self, cfg: AsrCfg) -> None:
         self.cfg = cfg
         self._model = None
+        self._tiny = None
         self._lock = threading.Lock()
 
     def load(self) -> None:
         _get_silero()
-        if self._model is not None or self.cfg.engine == "openai":
+        if self.cfg.engine == "openai":
+            return
+        if self.cfg.engine == "tinyasr":
+            self._load_tiny()
+            return
+        if self._model is not None:
             return
         import gigaam  # type: ignore
         import torch
@@ -186,6 +192,30 @@ class Recognizer:
         self._model = gigaam.load_model(self.cfg.model, device=device)
         self._transcribe_gigaam(np.zeros(ASR_RATE, dtype=np.float32))  # прогрев CUDA
         log.info("GigaAM загружен")
+
+    def _load_tiny(self):
+        if self._tiny is None:
+            from .tinyasr_engine import TinyAsr
+
+            log.info("Загрузка TinyASR '%s'...", self.cfg.tinyasr_model)
+            self._tiny = TinyAsr(self.cfg.tinyasr_lib, self.cfg.tinyasr_model, self.cfg.tinyasr_vad,
+                                 threads=self.cfg.tinyasr_threads)
+            log.info("TinyASR загружен")
+        return self._tiny
+
+    def _transcribe_tiny(self, pcm: np.ndarray) -> str:
+        try:
+            tiny = self._load_tiny()
+            text = tiny.transcribe(pcm, lang=self.cfg.language, beam=self.cfg.tinyasr_beam)
+        except Exception:  # noqa: BLE001
+            log.exception("TinyASR не сработал")
+            text = ""
+        if not text and self.cfg.tinyasr_fallback and self.cfg.base_url:
+            try:
+                text = self._transcribe_openai(pcm)
+            except Exception:  # noqa: BLE001
+                log.exception("Фолбэк ASR (openai) не сработал")
+        return text
 
     def _transcribe_gigaam(self, pcm: np.ndarray) -> str:
         import torch
@@ -229,6 +259,8 @@ class Recognizer:
             pcm = pcm * min(0.5 / peak, 300.0)
         if self.cfg.engine == "openai":
             return self._transcribe_openai(pcm)
+        if self.cfg.engine == "tinyasr":
+            return self._transcribe_tiny(pcm)
         return self._transcribe_local(pcm)
 
     async def transcribe(self, pcm: np.ndarray) -> str:

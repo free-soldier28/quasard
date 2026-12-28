@@ -30,7 +30,7 @@ class ServerCfg:
 
 @dataclass
 class AsrCfg:
-    engine: str = "gigaam"  # gigaam | openai
+    engine: str = "gigaam"  # gigaam | openai | tinyasr
     # gigaam: v3_e2e_rnnt (лучшее качество, с пунктуацией) / v3_e2e_ctc (быстрее) / v3_rnnt (без пунктуации)
     model: str = "v3_e2e_rnnt"
     device: str = "auto"  # auto | cpu | cuda
@@ -38,6 +38,14 @@ class AsrCfg:
     # для engine=openai (любой OpenAI-совместимый /audio/transcriptions)
     base_url: str = "http://127.0.0.1:8000/v1"
     api_key: str = "none"
+    # engine=tinyasr: локальная модель и C-обёртка (ctypes); при пустом результате —
+    # необязательный фолбэк на openai (Vosk через шим), чтобы не терять редкие фразы
+    tinyasr_lib: str = "/opt/quasard/tinyasr/libtinyasr_capi.so"
+    tinyasr_model: str = "/opt/quasard/tinyasr/en-ru-uk.tzf"
+    tinyasr_vad: str = "/opt/quasard/tinyasr/silero_vad.onnx"
+    tinyasr_beam: int = 4
+    tinyasr_threads: int = 4
+    tinyasr_fallback: bool = True
     # VAD / конец фразы
     vad_silence_ms: int = 700  # тишина после речи, после которой фраза считается законченной
     vad_threshold: float = 0.5  # порог Silero VAD (0..1)
