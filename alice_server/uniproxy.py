@@ -341,7 +341,8 @@ class UniproxySession:
                     req.finalized = True
                     log.info("Запрос отменён станцией")
                 elif reason == REASON_NO_SPEECH:
-                    req.detector.speech_started = False
+                    # станция сама закрывает поток по NO_SPEECH через ~5 с, но наш
+                    # Silero VAD мог уже услышать тихую фразу — распознаём то, что есть
                     await self._finalize_voice(req, reason="client_no_speech")
                 else:
                     # станция сама закончила запись (STOP_RECORDING и т.п.) — распознаём то, что есть
